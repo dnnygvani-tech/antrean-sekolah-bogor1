@@ -1,1 +1,123 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Antrean Request Sekolah (@infosekolahbogor)</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #f4f7fb; --card: #ffffff; --text: #111827; --muted: #6b7280; --accent: #2563eb; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0b1220; --card: #131c2e; --text: #f3f4f6; --muted: #9ca3af; --accent: #60a5fa; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); padding: 20px; }
+    .wrap { max-width: 480px; margin: 0 auto; }
+    .card { background: var(--card); border-radius: 14px; padding: 18px; box-shadow: 0 8px 24px rgba(0,0,0,.08); margin-bottom: 14px; }
+    h1 { font-size: 1.15rem; margin: 0 0 12px; }
+    label { display: block; font-size: .85rem; margin: 10px 0 4px; color: var(--muted); }
+    input, button { width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid #cbd5e1; font-size: .95rem; }
+    button { margin-top: 12px; background: var(--accent); color: #fff; border: 0; font-weight: 600; cursor: pointer; }
+    ol { padding-left: 20px; margin: 8px 0 0; }
+    li { padding: 6px 0; border-bottom: 1px solid rgba(128,128,128,.15); }
+    footer { font-size: .8rem; color: var(--muted); text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Antrean Request Sekolah</h1>
+      <form id="form">
+        <label for="school">Nama Sekolah</label>
+        <input id="school" required placeholder="Contoh: SMAN 3 Cibinong">
+        <label for="sender">Akun IG Pengirim (opsional)</label>
+        <input id="sender" maxlength="31" placeholder="@username">
+        <button id="btn" type="submit">Ambil Nomor Antrean</button>
+        <p id="msg" role="status"></p>
+      </form>
+    </div>
+    <div class="card">
+      <strong>Antrean Aktif</strong>
+      <ol id="list"></ol>
+    </div>
+    <footer id="mode"></footer>
+  </div>
 
+  <script>
+    const SUPABASE_URL = "https://dddcqunagxkvufgfeaxc.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_ePt9ByaWSsV6kodWdLKYpg_o9T5T93k";
+    const CLOUD = Boolean(SUPABASE_URL && SUPABASE_KEY && !SUPABASE_KEY.includes("TEMPEL_"));
+    const STORAGE_KEY = "isb_school_queue_v1";
+    const $ = id => document.getElementById(id);
+
+    async function api(path, options = {}) {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+        ...options,
+        headers: {
+          apikey: SUPABASE_KEY,
+          Authorization: `Bearer ${SUPABASE_KEY}`,
+          "Content-Type": "application/json",
+          Prefer: "return=minimal",
+          ...(options.headers || {})
+        }
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      return options.method === "POST" ? null : res.json();
+    }
+
+    function readLocal() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); } catch { return []; }
+    }
+
+    function writeLocal(items) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    }
+
+    function render(items) {
+      $("list").innerHTML = items.length
+        ? items.map(x => `<li><strong>${x.nama_sekolah}</strong>${x.pengirim ? ` — ${x.pengirim}` : ""}</li>`).join("")
+        : "<li>Belum ada antrean.</li>";
+    }
+
+    async function loadQueue() {
+      if (!CLOUD) {
+        $("mode").textContent = "Mode uji coba (lokal HP)";
+        render(readLocal());
+        return;
+      }
+      $("mode").textContent = "Terhubung ke Supabase";
+      try {
+        const rows = await api("antrean?select=nama_sekolah,pengirim&order=id.asc");
+        render(rows);
+      } catch {
+        $("mode").textContent = "Gagal baca Supabase — pakai lokal";
+        render(readLocal());
+      }
+    }
+
+    $("form").addEventListener("submit", async e => {
+      e.preventDefault();
+      const nama_sekolah = $("school").value.trim();
+      const pengirim = $("sender").value.trim();
+      if (!nama_sekolah) return;
+
+      if (!CLOUD) {
+        const next = [...readLocal(), { nama_sekolah, pengirim }];
+        writeLocal(next);
+        render(next);
+        $("msg").textContent = "Tersimpan di mode uji coba.";
+        e.target.reset();
+        return;
+      }
+
+      try {
+        await api("antrean", { method: "POST", body: JSON.stringify([{ nama_sekolah, pengirim }]) });
+        $("msg").textContent = "Masuk antrean Supabase.";
+        e.target.reset();
+        await loadQueue();
+      } catch {
+        $("msg").textContent = "Gagal kirim ke Supabase (cek key & RLS tabel antrean).";
+      }
+    });
+
+    loadQueue();
+  </script>
+</body>
+</html>
